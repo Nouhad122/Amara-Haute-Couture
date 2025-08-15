@@ -41,14 +41,14 @@ const router = createBrowserRouter([
           </Suspense>
         ) 
       },
-      // { 
-      //   path: 'admin', 
-      //   element: (
-      //     <Suspense fallback={<Loader />}>
-      //       <AdminPanel />
-      //     </Suspense>
-      //   ) 
-      // }
+      { 
+        path: import.meta.env.VITE_ADMIN_PANEL_PATH, 
+        element: (
+          <Suspense fallback={<Loader />}>
+            <AdminPanel />
+          </Suspense>
+        ) 
+      }
     ]
   }
 ]);
