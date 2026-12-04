@@ -1,6 +1,8 @@
 # Dependencies
 **/node_modules
 **/package-lock.json
+# Backend lockfile is tracked so Vercel builds are reproducible
+!backend/package-lock.json
 
 # Production build files
 **/dist

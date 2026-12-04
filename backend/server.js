@@ -59,30 +59,62 @@ if (isVercel) {
   server.use('/uploads', express.static('/tmp'));
 }
 
-// Admin routes for product management (CRUD operations)
-server.use('/admin', adminRoutes);
-
-// Shop routes for customer-facing operations
-server.use('/shop', shopRoutes);
-
-// Health check endpoint
+// Health check endpoint (intentionally does not depend on the database)
 server.get('/', (req, res) => {
-  res.status(200).json({ 
+  res.status(200).json({
     message: 'API is running',
     environment: process.env.NODE_ENV || 'development',
-    isVercel: isVercel ? 'true' : 'false'
+    isVercel: isVercel ? 'true' : 'false',
+    db: mongoose.connection.readyState === 1 ? 'connected' : 'disconnected'
   });
 });
 
-mongoose.connect(process.env.MONGODB_URI)
-.then(() => {
-    server.listen(PORT, () => {
-        console.log(`Server running on port ${PORT}`);
-    });
-})
-.catch((err) => {
-    console.error(err);
-});
+// Cached MongoDB connection. Serverless instances are reused between
+// invocations, so we connect once and reuse the same promise.
+let connectionPromise = null;
 
+const connectDB = () => {
+  if (mongoose.connection.readyState === 1) return Promise.resolve();
+  if (!connectionPromise) {
+    connectionPromise = mongoose
+      .connect(process.env.MONGODB_URI, { serverSelectionTimeoutMS: 5000 })
+      .catch((err) => {
+        // Reset so the next request retries instead of reusing a failed attempt
+        connectionPromise = null;
+        throw err;
+      });
+  }
+  return connectionPromise;
+};
 
+// Ensure the DB is connected before any route that needs it.
+// If it is down, answer with a clear 503 instead of crashing the function.
+const requireDB = async (req, res, next) => {
+  try {
+    await connectDB();
+    next();
+  } catch (err) {
+    console.error('MongoDB connection failed:', err.message);
+    res.status(503).json({ message: 'Database unavailable, please try again later.' });
+  }
+};
 
+// Admin routes for product management (CRUD operations)
+server.use('/admin', requireDB, adminRoutes);
+
+// Shop routes for customer-facing operations
+server.use('/shop', requireDB, shopRoutes);
+
+// Local development (`node server.js` / `npm run dev`): start listening.
+// On Vercel the exported app is invoked per request instead.
+if (require.main === module) {
+  connectDB()
+    .then(() => console.log('MongoDB connected'))
+    .catch((err) => console.error('MongoDB connection failed:', err.message));
+
+  server.listen(PORT, () => {
+    console.log(`Server running on port ${PORT}`);
+  });
+}
+
+module.exports = server;
